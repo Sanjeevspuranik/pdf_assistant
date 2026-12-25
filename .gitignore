@@ -3,6 +3,11 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+# Project runtime artifacts
+.chroma/
+chroma_db/
+temp.pdf
+
 # C extensions
 *.so
 

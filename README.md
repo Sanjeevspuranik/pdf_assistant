@@ -20,36 +20,207 @@ The project is organized into four core modules:
 3.  **`graph.py`**: Defines the LangGraph state machine and retrieval/generation nodes.
 4.  **`app.py`**: A polished Streamlit interface for uploading files and chatting with the agent.
 
-## 🛠️ Installation
+## 🛠️ Requirements
 
-1. **Clone the Repository:**
-   ```bash
-   git clone https://github.com/Sanjeevspuranik/pdf_assistant.git
-   cd pdf_assistant
-   ```
+- Windows with Python 3.10 or newer
+- Microsoft Visual C++ Build Tools may be required for native Python dependencies
+- OpenAI API key for chat answers
+- NVIDIA GPU optional for faster PyTorch/BLIP processing
 
-2. **Install Dependencies:**
-   ```bash
-   pip install streamlit langchain-openai langchain-huggingface langgraph \
-               pymupdf pdfplumber torch transformers pillow chromadb
-   ```
+## 🚀 Run the Project on Windows
 
-3. **Set Up Environment Variables:**
-   Create a `.env` file or export your API key:
-   ```bash
-   export OPENAI_API_KEY='your-api-key-here'
-   ```
+The easiest Windows setup uses the included batch scripts:
 
-## 💻 Usage
-
-Run the Streamlit application:
-```bash
-streamlit run app.py
+```bat
+setup.bat
+start.bat
 ```
 
-1.  **Upload** a PDF (Technical manual, research paper, or study guide).
-2.  **Wait** for the system to extract assets and build the local VectorDB.
-3.  **Chat** with your document. When the AI explains a concept found near a diagram, the diagram will automatically appear in the "Related Images" expander.
+`setup.bat` creates `.venv`, installs `".[all]"`, creates `.env` from
+`.env.example`, and optionally prompts for `OPENAI_API_KEY`.
+
+`start.bat` creates or repairs the environment through `setup.bat`, validates
+required imports, and launches `pdf-assistant ui`. Optional Streamlit arguments
+can be passed through:
+
+```bat
+start.bat --server.port 8501 --server.headless true
+```
+
+### 1. Clone the repository
+
+```bat
+git clone https://github.com/Sanjeevspuranik/pdf_assistant.git
+cd pdf_assistant
+```
+
+### 2. Create an isolated environment
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip setuptools wheel
+```
+
+### 3. Install the package
+
+Install the complete local application:
+
+```bat
+python -m pip install -e ".[all]"
+```
+
+For a core-only installation, install selected extras as needed:
+
+```bat
+python -m pip install -e .
+python -m pip install streamlit pymupdf pdfplumber torch transformers pillow chromadb
+```
+
+### 4. Configure environment variables
+
+Copy the environment template:
+
+```bat
+copy .env.example .env
+```
+
+Set at least:
+
+```dotenv
+OPENAI_API_KEY=your-api-key-here
+OPENAI_MODEL=gpt-4o-mini
+```
+
+Do not commit `.env` or put an API key in source code.
+
+### 5. Start the application
+
+Launch through the installed CLI:
+
+```bat
+pdf-assistant ui
+```
+
+The terminal prints the Streamlit URL, normally:
+
+```text
+http://localhost:8501
+```
+
+Press `Ctrl+C` to stop it.
+
+## 💻 Use the Application
+
+1. Upload a PDF from the sidebar.
+2. Select **Process PDF**.
+3. Wait for text, table, image, embedding, and vector indexing to complete.
+4. Ask a question in the chat box.
+5. Review page citations and related images.
+
+The first run may take longer while Hugging Face and BLIP models are downloaded.
+
+## 📦 CLI Commands
+
+Show package configuration:
+
+```bat
+pdf-assistant info
+```
+
+Launch Streamlit:
+
+```bat
+pdf-assistant ui
+pdf-assistant serve
+```
+
+Forward Streamlit options:
+
+```bat
+pdf-assistant ui --server.port 8501 --server.headless true
+```
+
+Index one PDF:
+
+```bat
+pdf-assistant index manual.pdf
+```
+
+Ask one question:
+
+```bat
+pdf-assistant ask manual.pdf "What is the warranty period?"
+```
+
+Run the extraction baseline:
+
+```bat
+pdf-assistant evaluate
+python benchmarks/baseline.py
+```
+
+The quality evaluation corpus is currently empty until PDF fixtures and expected
+answers are added.
+
+## 🐍 Python API
+
+```python
+from pdf_assistant import PDFAssistant
+
+with PDFAssistant.open("manual.pdf") as assistant:
+    answer = assistant.ask("What is the warranty period?")
+    print(answer.text)
+
+    for source in answer.sources:
+        print(source.file_name, source.page)
+```
+
+Stream typed UI events:
+
+```python
+import asyncio
+
+from pdf_assistant import PDFAssistant
+
+
+async def main():
+    with PDFAssistant.open("manual.pdf") as assistant:
+        async for event in assistant.astream_events(
+            "Repeat the warranty terms"
+        ):
+            print(event.event_type)
+
+
+asyncio.run(main())
+```
+
+## 🧪 Development
+
+Run tests:
+
+```bat
+python -m unittest discover -s tests -v
+```
+
+Run lint:
+
+```bat
+ruff check src tests benchmarks
+```
+
+Compile sources:
+
+```bat
+python -m compileall -q src tests benchmarks
+```
+
+Build distributions:
+
+```bat
+python -m pip install build
+python -m build
+```
 
 ## 🤖 Technology Stack
 

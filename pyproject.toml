@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf-assistant"
+dynamic = ["version"]
+description = "A multimodal PDF RAG assistant powered by LangChain and LangGraph"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Sanjeevspuranik" }
+]
+dependencies = [
+  "langchain-core>=0.3",
+  "langchain-community>=0.3",
+  "langchain-openai>=0.3",
+  "langchain-huggingface>=0.1",
+  "langchain-text-splitters>=0.3",
+  "langchain-chroma>=0.2",
+  "langgraph>=0.2",
+  "python-dotenv>=1",
+  "pydantic>=2",
+]
+
+[project.optional-dependencies]
+streamlit = ["streamlit>=1.40"]
+pdf = ["pymupdf>=1.24", "pdfplumber>=0.11", "pillow>=10"]
+vision = ["torch>=2", "transformers>=4.40", "sentence-transformers>=3"]
+vector = ["chromadb>=0.5"]
+openai = ["langchain-openai>=0.3"]
+all = [
+  "streamlit>=1.40",
+  "pymupdf>=1.24",
+  "pdfplumber>=0.11",
+  "pillow>=10",
+  "torch>=2",
+  "transformers>=4.40",
+  "sentence-transformers>=3",
+  "chromadb>=0.5",
+  "langchain-openai>=0.3",
+]
+dev = [
+  "build>=1",
+  "ruff>=0.8",
+  "mypy>=1.13",
+]
+
+[project.scripts]
+pdf-assistant = "pdf_assistant.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = ["app", "pdf_extractor", "rag_pipeline", "graph"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pdf_assistant.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["pdf_assistant*"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.mypy]
+python_version = "3.10"
+strict = false
