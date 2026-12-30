@@ -161,6 +161,8 @@ class StreamlitEventSink:
                     state="complete",
                 )
 
-        elif isinstance(payload, ErrorPayload):
-            if self.answer_container is not None:
-                self.answer_container.error(payload.message)
+        elif (
+            isinstance(payload, ErrorPayload)
+            and self.answer_container is not None
+        ):
+            self.answer_container.error(payload.message)

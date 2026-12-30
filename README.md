@@ -221,6 +221,22 @@ Run tests:
 python -m unittest discover -s tests -v
 ```
 
+Run the isolated tox environment:
+
+```bat
+python -m pip install -e ".[dev]"
+python -m tox -e fast
+python -m tox -e py312
+python -m tox -e lint
+python -m tox -e build
+```
+
+Run all configured tox environments:
+
+```bat
+python -m tox
+```
+
 Run lint:
 
 ```bat

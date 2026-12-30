@@ -1,3 +1,4 @@
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,7 +20,13 @@ from pdf_assistant.indexing import (
 )
 from pdf_assistant.vectorstores import ChromaVectorRepository
 from pdf_extractor import PDFExtractor
-from rag_pipeline import RAGPipeline
+
+RAGPipeline = None
+if (
+    importlib.util.find_spec("torch") is not None
+    and importlib.util.find_spec("transformers") is not None
+):
+    from rag_pipeline import RAGPipeline
 
 
 class FakeEmbeddingProvider:
@@ -61,6 +68,10 @@ class FakeVectorRepository:
 
 class IndexingExtractionTests(unittest.TestCase):
     def test_cached_caption_hit_skips_blip_model_initialization(self):
+        if RAGPipeline is None:
+            self.skipTest(
+                "Vision dependencies are not installed in this tox environment"
+            )
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             pipeline = RAGPipeline(
                 extractor=object(),
