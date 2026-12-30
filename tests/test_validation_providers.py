@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 
 from pdf_assistant import PDFAssistantConfig
 from pdf_assistant.exceptions import PDFValidationError, ProviderError

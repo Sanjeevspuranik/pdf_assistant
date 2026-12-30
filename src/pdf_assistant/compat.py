@@ -29,8 +29,8 @@ class PDFAssistantGraph:
         retriever = ChromaRetriever(
             vector_db,
             retrieval_config or RetrievalConfig(
-                k=3,
-                candidate_k=12,
+                k=10,
+                candidate_k=30,
                 use_mmr=False,
             ),
         )
@@ -55,7 +55,7 @@ class PDFAssistantGraph:
                 retriever_k=(
                     retrieval_config.k
                     if retrieval_config is not None
-                    else 3
+                    else 10
                 ),
             ),
             checkpointer=checkpointer,

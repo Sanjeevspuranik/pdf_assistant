@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from langchain_core.documents import Document
 
+from .logging import stage
+
+logger = logging.getLogger("pdf_assistant.retrieval")
+
 
 @dataclass(frozen=True, slots=True)
 class RetrievalConfig:
-    k: int = 3
-    candidate_k: int = 12
+    k: int = 10
+    candidate_k: int = 30
     confidence_threshold: float = 0.0
     use_mmr: bool = False
     mmr_lambda: float = 0.5
@@ -54,17 +59,11 @@ def _metadata_filter(
     document_ids: tuple[str, ...],
     page: int | None,
 ) -> dict:
-    filters: list[dict] = [{"tenant_id": tenant_id}]
-    if document_ids:
-        if len(document_ids) == 1:
-            filters.append({"document_id": document_ids[0]})
-        else:
-            filters.append({"document_id": {"$in": list(document_ids)}})
     if page is not None:
-        filters.append({"page": page})
-    if len(filters) == 1:
-        return filters[0]
-    return {"$and": filters}
+        return {"page": page}
+    if len(document_ids) == 1:
+        return {"document_id": document_ids[0]}
+    return {}
 
 
 def lexical_score(query: str, content: str) -> float:
@@ -92,41 +91,74 @@ class ChromaRetriever:
         document_ids: tuple[str, ...] = (),
         page: int | None = None,
     ) -> list[RetrievedDocument]:
-        if not tenant_id:
-            raise ValueError("tenant_id is required for retrieval")
+        with stage(
+            logger,
+            "retrieval",
+            "retrieval.search",
+            tenant_id=tenant_id,
+            document_count=len(document_ids),
+            page=page,
+            use_mmr=self.config.use_mmr,
+        ) as retrieval_stage:
+            if not tenant_id:
+                raise ValueError("tenant_id is required for retrieval")
 
-        filters = _metadata_filter(tenant_id, document_ids, page)
-        if self.config.use_mmr:
-            documents = self.vector_store.max_marginal_relevance_search(
-                query,
-                k=self.config.k,
-                fetch_k=self.config.candidate_k,
-                lambda_mult=self.config.mmr_lambda,
-                filter=filters,
-            )
-        else:
-            documents = self.vector_store.similarity_search(
-                query,
-                k=self.config.candidate_k,
-                filter=filters,
-            )
+            filters = _metadata_filter(tenant_id, document_ids, page)
+            if self.config.use_mmr:
+                documents = self.vector_store.max_marginal_relevance_search(
+                    query,
+                    k=self.config.k,
+                    fetch_k=self.config.candidate_k,
+                    lambda_mult=self.config.mmr_lambda,
+                    filter=filters,
+                )
+            else:
+                documents = self.vector_store.similarity_search(
+                    query,
+                    k=self.config.candidate_k,
+                    filter=filters,
+                )
 
-        ranked = sorted(
-            documents,
-            key=lambda document: lexical_score(query, document.page_content),
-            reverse=True,
-        )
-        if not self.config.use_mmr:
-            ranked = ranked[:self.config.k]
+            ranked = list(documents)
+            allowed_document_ids = set(document_ids)
+            ranked = [
+                document
+                for document in ranked
+                if (
+                    document.metadata.get("tenant_id") == tenant_id
+                    and (
+                        not allowed_document_ids
+                        or document.metadata.get("document_id")
+                        in allowed_document_ids
+                    )
+                )
+            ]
+            if page is not None:
+                ranked = [
+                    document
+                    for document in ranked
+                    if int(document.metadata.get("page", 0)) == page
+                ]
+            if not self.config.use_mmr:
+                ranked = ranked[:self.config.k]
 
-        return [
-            RetrievedDocument(
-                document=document,
-                rank=index,
-                lexical_score=lexical_score(query, document.page_content),
+            result = [
+                RetrievedDocument(
+                    document=document,
+                    rank=index,
+                    lexical_score=lexical_score(query, document.page_content),
+                )
+                for index, document in enumerate(ranked)
+            ]
+            retrieval_stage.set(
+                candidate_count=len(documents),
+                returned_count=len(result),
+                retrieved_pages=sorted({
+                    int(item.document.metadata.get("page", 1))
+                    for item in result
+                }),
             )
-            for index, document in enumerate(ranked)
-        ]
+            return result
 
 
 def rerank_documents(
@@ -134,14 +166,7 @@ def rerank_documents(
     candidates: Iterable[RetrievedDocument],
     k: int,
 ) -> list[RetrievedDocument]:
-    reranked = sorted(
-        candidates,
-        key=lambda candidate: (
-            candidate.lexical_score
-            + (1.0 / (candidate.rank + 2))
-        ),
-        reverse=True,
-    )
+    reranked = list(candidates)
     return [
         RetrievedDocument(
             document=candidate.document,

@@ -39,7 +39,7 @@ class PDFDocumentTools:
                 text="",
             )
 
-        import fitz
+        import pymupdf as fitz
 
         with fitz.open(self.pdf_path) as pdf:
             if page > len(pdf):

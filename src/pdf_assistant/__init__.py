@@ -1,4 +1,4 @@
-"""Public package interface for PDF Assistant UI events."""
+"""Public package interface for PDF Assistant."""
 
 from .config import PDFAssistantConfig
 from .exceptions import (
@@ -13,7 +13,7 @@ from .exceptions import (
 __version__ = "0.1.0"
 
 from .agent import AgentConfig, AgentState, PDFAgent
-from .api import AnswerResult, IndexResult, PDFAssistant
+from .cache import DocumentCache
 from .compat import PDFAssistantGraph
 from .embedding import (
     CachedEmbeddingProvider,
@@ -51,6 +51,7 @@ from .indexing import (
     IndexManifestStore,
     table_to_markdown,
 )
+from .logging import configure_logging, log_event, stage
 from .providers import OpenAIChatProvider
 from .retrieval import (
     ChromaRetriever,
@@ -77,6 +78,7 @@ __all__ = [
     "ClarificationRequiredPayload",
     "ConfigurationError",
     "ContextStatusPayload",
+    "DocumentCache",
     "DocumentChunker",
     "EmbeddingCache",
     "ErrorPayload",
@@ -115,11 +117,27 @@ __all__ = [
     "__version__",
     "asset_id",
     "chunk_id",
+    "configure_logging",
     "document_id",
     "element_id",
     "hash_bytes",
     "lexical_score",
+    "log_event",
     "rerank_documents",
+    "stage",
     "table_to_markdown",
     "validate_pdf",
 ]
+
+
+def __getattr__(name: str):
+    if name in {"PDFAssistant", "AnswerResult", "IndexResult"}:
+        from .api import AnswerResult, IndexResult, PDFAssistant
+
+        exports = {
+            "PDFAssistant": PDFAssistant,
+            "AnswerResult": AnswerResult,
+            "IndexResult": IndexResult,
+        }
+        return exports[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

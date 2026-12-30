@@ -1,8 +1,9 @@
 import io
+import logging
 from concurrent.futures import ThreadPoolExecutor
 
-import fitz  # PyMuPDF
 import pdfplumber
+import pymupdf as fitz
 from PIL import Image
 
 from pdf_assistant.extraction import (
@@ -12,6 +13,9 @@ from pdf_assistant.extraction import (
     ExtractionWarning,
 )
 from pdf_assistant.ids import asset_id
+from pdf_assistant.logging import stage
+
+logger = logging.getLogger("pdf_assistant.extractor")
 
 
 class PDFExtractor:
@@ -59,14 +63,67 @@ class PDFExtractor:
             }
 
     def extract_all(self):
-        with ThreadPoolExecutor(max_workers=self.workers) as executor:
-            images = []
-            img_results = executor.map(
-                self._process_page_images, range(self.pages_count))
-            for res in img_results:
-                images.extend(res)
-            table_results = list(executor.map(
-                self._process_page_tables, range(self.pages_count)))
+        with stage(
+            logger,
+            "extraction",
+            "pdf.extract_all",
+            page_count=self.pages_count,
+            workers=self.workers,
+        ) as extraction:
+            with stage(
+                logger,
+                "images",
+                "pdf.extract_images",
+                page_count=self.pages_count,
+            ) as image_stage:
+                with ThreadPoolExecutor(max_workers=self.workers) as executor:
+                    img_results = list(executor.map(
+                        self._process_page_images,
+                        range(self.pages_count),
+                    ))
+                images = [
+                    item
+                    for page_items in img_results
+                    for item in page_items
+                    if "image" in item
+                ]
+                image_failures = sum(
+                    1
+                    for page_items in img_results
+                    for item in page_items
+                    if "error" in item
+                )
+                image_stage.set(
+                    extracted_images=len(images),
+                    failed_images=image_failures,
+                )
+
+            with stage(
+                logger,
+                "tables",
+                "pdf.extract_tables",
+                page_count=self.pages_count,
+            ) as table_stage:
+                with ThreadPoolExecutor(max_workers=self.workers) as executor:
+                    table_results = list(executor.map(
+                        self._process_page_tables,
+                        range(self.pages_count),
+                    ))
+                table_count = sum(
+                    len(item.get("tables", []))
+                    for item in table_results
+                )
+                table_failures = sum(
+                    1 for item in table_results if "error" in item
+                )
+                table_stage.set(
+                    extracted_tables=table_count,
+                    failed_pages=table_failures,
+                )
+            extraction.set(
+                extracted_images=len(images),
+                extracted_tables=table_count,
+            )
         valid_images = [item for item in images if "image" in item]
         return valid_images, table_results
 

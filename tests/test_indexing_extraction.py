@@ -2,9 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 from langchain_core.documents import Document
+from PIL import Image
 
+from pdf_assistant.cache import DocumentCache
 from pdf_assistant.embedding import CachedEmbeddingProvider, EmbeddingCache
 from pdf_assistant.ids import asset_id, chunk_id, document_id, element_id
 from pdf_assistant.indexer import IncrementalIndexer
@@ -17,6 +19,7 @@ from pdf_assistant.indexing import (
 )
 from pdf_assistant.vectorstores import ChromaVectorRepository
 from pdf_extractor import PDFExtractor
+from rag_pipeline import RAGPipeline
 
 
 class FakeEmbeddingProvider:
@@ -57,6 +60,100 @@ class FakeVectorRepository:
 
 
 class IndexingExtractionTests(unittest.TestCase):
+    def test_cached_caption_hit_skips_blip_model_initialization(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            pipeline = RAGPipeline(
+                extractor=object(),
+                db_path=temp_dir,
+            )
+            pil_image = Image.new("RGB", (120, 80), "white")
+            image_key = pipeline._image_key(pil_image)
+            pipeline.document_cache.save_caption(
+                image_key,
+                pipeline.caption_model_name,
+                "a cached diagram",
+            )
+
+            documents = pipeline._generate_captions([{
+                "page": 4,
+                "index": 0,
+                "asset_id": "asset-4",
+                "image": pil_image,
+            }])
+
+            self.assertEqual(len(documents), 1)
+            self.assertIn("cached diagram", documents[0].page_content)
+            self.assertIsNone(pipeline._processor)
+            self.assertIsNone(pipeline._caption_model)
+
+    def test_document_extraction_cache_round_trip(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            cache = DocumentCache(temp_dir)
+            pil_image = Image.new("RGB", (120, 80), "white")
+            text_documents = [
+                Document(
+                    page_content="Cached page text",
+                    metadata={"page": 1, "type": "text"},
+                )
+            ]
+            table_documents = [
+                Document(
+                    page_content="| A | B |\n|---|---|\n| 1 | 2 |",
+                    metadata={"page": 2, "type": "table"},
+                )
+            ]
+            images = [{
+                "page": 2,
+                "index": 0,
+                "asset_id": "asset-1",
+                "image": pil_image,
+            }]
+
+            cache.save_extraction(
+                "document-1",
+                text_documents,
+                table_documents,
+                images,
+            )
+            restored = cache.load_extraction("document-1")
+
+            self.assertIsNotNone(restored)
+            restored_text, restored_tables, restored_images = restored
+            self.assertEqual(
+                restored_text[0].page_content,
+                "Cached page text",
+            )
+            self.assertEqual(
+                restored_tables[0].metadata["type"],
+                "table",
+            )
+            self.assertEqual(restored_images[0]["page"], 2)
+            self.assertEqual(
+                restored_images[0]["image"].size,
+                (120, 80),
+            )
+
+    def test_caption_cache_reuses_exact_caption(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            cache = DocumentCache(temp_dir)
+            cache.save_caption(
+                "image-key-1",
+                "Salesforce/blip-image-captioning-base",
+                "a machine learning diagram",
+            )
+
+            caption = cache.load_caption(
+                "image-key-1",
+                "Salesforce/blip-image-captioning-base",
+            )
+            missing = cache.load_caption(
+                "image-key-1",
+                "different-caption-model",
+            )
+
+            self.assertEqual(caption, "a machine learning diagram")
+            self.assertIsNone(missing)
+
     def test_document_and_asset_ids_are_deterministic(self):
         data = b"identical pdf bytes"
         first = document_id(data)

@@ -36,7 +36,7 @@ setup.bat
 start.bat
 ```
 
-`setup.bat` creates `.venv`, installs `".[all]"`, creates `.env` from
+`setup.bat` creates `.venv`, installs the `all` extras, creates `.env` from
 `.env.example`, and optionally prompts for `OPENAI_API_KEY`.
 
 `start.bat` creates or repairs the environment through `setup.bat`, validates
@@ -92,6 +92,17 @@ OPENAI_API_KEY=your-api-key-here
 OPENAI_MODEL=gpt-4o-mini
 ```
 
+Structured stage logs default to `INFO`. Set the level explicitly in `.env`
+when needed:
+
+```dotenv
+PDF_ASSISTANT_LOG_LEVEL=INFO
+```
+
+Supported levels include `DEBUG`, `INFO`, `WARNING`, and `ERROR`. Logs contain
+stage names, durations, counts, document IDs, tenant IDs, and error types, but
+do not include PDF text or API key values.
+
 Do not commit `.env` or put an API key in source code.
 
 ### 5. Start the application
@@ -119,6 +130,13 @@ Press `Ctrl+C` to stop it.
 5. Review page citations and related images.
 
 The first run may take longer while Hugging Face and BLIP models are downloaded.
+
+Repeated uploads are accelerated by disk caches under the ChromaDB directory:
+
+- PDF text, table, and image extraction is reused by document SHA-256.
+- BLIP captions are reused by image SHA-256 and caption-model name.
+- Embedding vectors are reused by existing IDs and stable chunk manifests.
+- BLIP model loading is skipped when every image has a cached caption.
 
 ## 📦 CLI Commands
 

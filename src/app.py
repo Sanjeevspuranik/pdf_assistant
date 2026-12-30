@@ -2,25 +2,19 @@ import asyncio
 import hashlib
 import io
 import logging
+import os
 import time
 import uuid
 
-import fitz
 import pdfplumber
+import pymupdf as fitz
 import streamlit as st
 from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from PIL import Image
 
 from graph import PDFGraph
-from pdf_extractor import PDFExtractor
-from rag_pipeline import RAGPipeline
-
-load_dotenv()
-import os
-
-from langchain_core.messages import HumanMessage
-
 from pdf_assistant.events import (
     AnswerCompletePayload,
     AnswerDeltaPayload,
@@ -41,9 +35,14 @@ from pdf_assistant.exceptions import (
     PDFValidationError,
     ProviderError,
 )
+from pdf_assistant.logging import configure_logging, log_event
 from pdf_assistant.ui.streamlit_sink import StreamlitEventSink
+from pdf_extractor import PDFExtractor
+from rag_pipeline import RAGPipeline
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("pdf_assistant.app")
+configure_logging(os.getenv("PDF_ASSISTANT_LOG_LEVEL", "INFO"))
+load_dotenv()
 
 st.set_page_config(page_title="PDF AI Agent", layout="wide")
 st.title("📄 PDF Assistant")
@@ -136,6 +135,13 @@ with st.sidebar:
             )
 
             try:
+                log_event(
+                    logger,
+                    "app.process_pdf.started",
+                    "ingestion",
+                    document_id=document_id,
+                    file_name=uploaded_file.name,
+                )
                 emit_event(
                     sink,
                     "ingestion_progress",
@@ -181,6 +187,19 @@ with st.sidebar:
                     )
                     st.session_state.ui_assets[asset_id] = image_obj["image"]
 
+                log_event(
+                    logger,
+                    "app.process_pdf.completed",
+                    "ingestion",
+                    document_id=document_id,
+                    file_name=uploaded_file.name,
+                    page_count=extractor.pages_count,
+                    image_count=len(images),
+                    duration_ms=round(
+                        (time.monotonic() - ingestion_started) * 1000,
+                        3,
+                    ),
+                )
                 emit_event(
                     sink,
                     "ingestion_complete",
@@ -189,7 +208,7 @@ with st.sidebar:
                         file_name=uploaded_file.name,
                         page_count=extractor.pages_count,
                         text_count=extractor.pages_count,
-                        table_count=0,
+                        table_count=getattr(pipeline, "table_count", 0),
                         image_count=len(images),
                         ocr_count=0,
                         elapsed_seconds=time.monotonic() - ingestion_started,
@@ -207,6 +226,15 @@ with st.sidebar:
                 ValueError,
             ):
                 logger.exception("PDF ingestion failed")
+                log_event(
+                    logger,
+                    "app.process_pdf.failed",
+                    "ingestion",
+                    level=logging.ERROR,
+                    document_id=document_id,
+                    file_name=uploaded_file.name,
+                    error_type="ingestion_error",
+                )
                 emit_event(
                     sink,
                     "error",
@@ -271,8 +299,36 @@ if st.session_state.vector_db:
                         "thread_id": st.session_state.conversation_id
                     }
                 }
+                answer_started = time.perf_counter()
+                log_event(
+                    logger,
+                    "app.answer.started",
+                    "generation",
+                    document_ids=document_ids,
+                    conversation_id=st.session_state.conversation_id,
+                    question_characters=len(prompt),
+                )
                 final_state = bot.invoke(inputs, config=config)
                 response = final_state["messages"][-1].content
+
+                answer_status = final_state.get(
+                    "answer_status",
+                    "insufficient_context",
+                )
+                log_event(
+                    logger,
+                    "app.answer.completed",
+                    "generation",
+                    document_ids=document_ids,
+                    conversation_id=st.session_state.conversation_id,
+                    answer_status=answer_status,
+                    source_count=len(final_state.get("sources", [])),
+                    response_characters=len(str(response)),
+                    duration_ms=round(
+                        (time.perf_counter() - answer_started) * 1000,
+                        3,
+                    ),
+                )
 
                 for start in range(0, len(response), 80):
                     emit_event(
@@ -286,6 +342,20 @@ if st.session_state.vector_db:
 
                 context_docs = final_state.get("context_docs", [])
                 enough_context = bool(context_docs)
+                graph_answer_status = final_state.get(
+                    "answer_status",
+                    "insufficient_context",
+                )
+                answer_confidence = (
+                    float(
+                        final_state.get(
+                            "answer_confidence",
+                            0.85
+                            if graph_answer_status == "answered"
+                            else 0.0,
+                        )
+                    )
+                )
                 emit_event(
                     sink,
                     "context_status",
@@ -293,9 +363,15 @@ if st.session_state.vector_db:
                         document_count=(
                             1 if st.session_state.document_id else 0
                         ),
-                        source_count=len(context_docs),
-                        insufficient_context=not enough_context,
-                        confidence=1.0 if enough_context else 0.0,
+                        source_count=(
+                            min(len(context_docs), 5)
+                            if graph_answer_status == "answered"
+                            else 0
+                        ),
+                        insufficient_context=(
+                            graph_answer_status != "answered"
+                        ),
+                        confidence=answer_confidence,
                     ),
                     document_ids,
                 )
@@ -303,8 +379,8 @@ if st.session_state.vector_db:
                     sink,
                     "answer_complete",
                     AnswerCompletePayload(
-                        status="answered" if enough_context else "insufficient_context",
-                        confidence=1.0 if enough_context else 0.0,
+                        status=graph_answer_status,
+                        confidence=answer_confidence,
                         answer_id=hashlib.sha256(
                             response.encode("utf-8")
                         ).hexdigest(),
@@ -313,7 +389,12 @@ if st.session_state.vector_db:
                 )
 
                 sources = []
-                for index, document in enumerate(context_docs):
+                displayed_context_docs = (
+                    context_docs[:5]
+                    if graph_answer_status == "answered"
+                    else []
+                )
+                for index, document in enumerate(displayed_context_docs):
                     metadata = document.metadata
                     element_type = metadata.get("type", "text")
                     if element_type not in {"text", "table", "image", "ocr"}:
@@ -336,7 +417,7 @@ if st.session_state.vector_db:
                         quote=quote,
                     ))
 
-                if sources:
+                if sources and graph_answer_status == "answered":
                     emit_event(
                         sink,
                         "source_citation",
@@ -348,7 +429,11 @@ if st.session_state.vector_db:
                     int(document.metadata.get("page", 1))
                     for document in context_docs
                 })
-                for page in cited_pages[:5]:
+                for page in (
+                    cited_pages[:5]
+                    if graph_answer_status == "answered"
+                    else []
+                ):
                     emit_event(
                         sink,
                         "page_preview",
@@ -361,7 +446,11 @@ if st.session_state.vector_db:
                         document_ids,
                     )
 
-                for document in context_docs:
+                for document in (
+                    context_docs
+                    if graph_answer_status == "answered"
+                    else []
+                ):
                     metadata = document.metadata
                     if metadata.get("type") == "table":
                         page = int(metadata.get("page", 1))
@@ -384,12 +473,17 @@ if st.session_state.vector_db:
                         )
 
                 relevant_images = final_state.get("relevant_images", [])
-                for img_obj in relevant_images[:3]:
-                    asset_id = None
-                    for candidate_id, asset in st.session_state.ui_assets.items():
-                        if asset is img_obj["image"]:
-                            asset_id = candidate_id
-                            break
+                for img_obj in (
+                    relevant_images[:3]
+                    if graph_answer_status == "answered"
+                    else []
+                ):
+                    asset_id = img_obj.get("asset_id")
+                    if asset_id is None:
+                        asset_id = (
+                            f"{st.session_state.document_id or 'unknown'}:"
+                            f"{img_obj['page']}:{img_obj.get('index', 0)}"
+                        )
                     if asset_id is not None:
                         emit_event(
                             sink,
@@ -417,6 +511,15 @@ if st.session_state.vector_db:
                 ValueError,
             ):
                 logger.exception("PDF answer generation failed")
+                log_event(
+                    logger,
+                    "app.answer.failed",
+                    "generation",
+                    level=logging.ERROR,
+                    document_ids=document_ids,
+                    conversation_id=st.session_state.conversation_id,
+                    error_type="answer_generation_error",
+                )
                 emit_event(
                     sink,
                     "error",

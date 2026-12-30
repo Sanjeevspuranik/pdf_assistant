@@ -15,9 +15,6 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, ConfigDict, Field
 
-from pdf_extractor import PDFExtractor
-from rag_pipeline import RAGPipeline
-
 from .compat import PDFAssistantGraph
 from .config import PDFAssistantConfig
 from .events import (
@@ -107,6 +104,9 @@ class PDFAssistant:
             )
 
         max_bytes = self.config.max_pdf_mb * 1024 * 1024
+        from pdf_extractor import PDFExtractor
+        from rag_pipeline import RAGPipeline
+
         from .validation import validate_pdf
 
         pdf_bytes, _ = validate_pdf(
@@ -200,7 +200,7 @@ class PDFAssistant:
             status = "insufficient_context"
 
         sources: list[SourceCitation] = []
-        for source in final_state.get("sources", []):
+        for source in final_state.get("sources", [])[:5]:
             element_type = source.get("element_type", "text")
             if element_type not in {"text", "table", "image", "ocr"}:
                 element_type = "text"
@@ -225,7 +225,12 @@ class PDFAssistant:
                 if "page" in image
             })
         )
-        confidence = 1.0 if status == "answered" and sources else 0.0
+        confidence = float(
+            final_state.get(
+                "answer_confidence",
+                0.85 if status == "answered" and sources else 0.0,
+            )
+        )
         answer_id = hashlib.sha256(response.encode("utf-8")).hexdigest()
 
         return AnswerResult(

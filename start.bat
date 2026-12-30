@@ -11,9 +11,7 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
-call ".venv\Scripts\activate.bat"
-
-python -c "import dotenv, streamlit, langchain_core, langgraph, fitz, pdfplumber, transformers, langchain_chroma" >nul 2>nul
+".venv\Scripts\python.exe" -c "import dotenv, streamlit, langchain_core, langgraph, pymupdf, pdfplumber, transformers, langchain_chroma" >nul 2>nul
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: Required packages are missing or the environment is incomplete.
     echo Run setup.bat to repair the environment.
@@ -25,7 +23,7 @@ if not exist ".env" (
 )
 
 echo Starting PDF Assistant...
-python -m pdf_assistant.cli ui %*
+".venv\Scripts\python.exe" -m pdf_assistant.cli ui %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if not "%EXIT_CODE%"=="0" (

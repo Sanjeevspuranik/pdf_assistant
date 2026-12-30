@@ -26,11 +26,12 @@ class PDFAssistantConfig(BaseModel):
         le=600.0,
     )
     provider_retries: int = Field(default=2, ge=0, le=10)
+    log_level: str = "INFO"
     chunk_size: int = Field(default=1000, ge=100, le=10000)
     chunk_overlap: int = Field(default=100, ge=0, le=1000)
     embedding_batch_size: int = Field(default=64, ge=1, le=1024)
-    retrieval_k: int = Field(default=3, ge=1, le=50)
-    retrieval_candidate_k: int = Field(default=12, ge=1, le=200)
+    retrieval_k: int = Field(default=10, ge=1, le=50)
+    retrieval_candidate_k: int = Field(default=30, ge=1, le=200)
     retrieval_use_mmr: bool = False
     retrieval_mmr_lambda: float = Field(default=0.5, ge=0.0, le=1.0)
     retrieval_confidence_threshold: float = Field(
@@ -90,16 +91,20 @@ class PDFAssistantConfig(BaseModel):
                 "PDF_ASSISTANT_PROVIDER_RETRIES",
                 "2",
             ),
+            log_level=source.get(
+                "PDF_ASSISTANT_LOG_LEVEL",
+                "INFO",
+            ).upper(),
             chunk_size=read_int("PDF_ASSISTANT_CHUNK_SIZE", "1000"),
             chunk_overlap=read_int("PDF_ASSISTANT_CHUNK_OVERLAP", "100"),
             embedding_batch_size=read_int(
                 "PDF_ASSISTANT_EMBEDDING_BATCH_SIZE",
                 "64",
             ),
-            retrieval_k=read_int("PDF_ASSISTANT_RETRIEVAL_K", "3"),
+            retrieval_k=read_int("PDF_ASSISTANT_RETRIEVAL_K", "10"),
             retrieval_candidate_k=read_int(
                 "PDF_ASSISTANT_RETRIEVAL_CANDIDATE_K",
-                "12",
+                "30",
             ),
             retrieval_use_mmr=use_mmr,
             retrieval_mmr_lambda=read_float(

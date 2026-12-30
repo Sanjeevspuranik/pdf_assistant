@@ -54,6 +54,11 @@ class StreamlitEventSink:
         elif isinstance(payload, AnswerCompletePayload):
             if self.answer_container is not None:
                 self.answer_container.markdown(self.answer_text)
+                status_label = payload.status.replace("_", " ").title()
+                self.answer_container.caption(
+                    f"Status: {status_label} | "
+                    f"Confidence: {payload.confidence:.0%}"
+                )
 
         elif isinstance(payload, SourceCitationPayload):
             if self.source_container is not None:
